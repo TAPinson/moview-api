@@ -119,6 +119,8 @@ type Health {
 
 type Users {
   profile: UserProfile!
+  likesPage(before: MovieListCursorInput): MovieLikesPage!
+  watchlistPage(status: WatchlistStatus!, before: MovieListCursorInput): MovieWatchlistPage!
   watchlist(status: WatchlistStatus): [WatchlistItem!]!
   sharedWatchlist(friendUserId: Int!): [WatchlistItem!]!
   watchlistEntries: [WatchlistEntry!]!
@@ -139,6 +141,26 @@ type MoviePerson {
   id: Int!
   name: String!
   department: String
+}
+
+input MovieListCursorInput {
+  timestamp: String!
+  movieId: Int!
+}
+
+type MovieListCursor {
+  timestamp: String!
+  movieId: Int!
+}
+
+type MovieLikesPage {
+  items: [MovieLike!]!
+  nextCursor: MovieListCursor
+}
+
+type MovieWatchlistPage {
+  items: [WatchlistItem!]!
+  nextCursor: MovieListCursor
 }
 
 enum WatchlistStatus {

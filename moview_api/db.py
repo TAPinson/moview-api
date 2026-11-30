@@ -5,6 +5,7 @@ import os
 import ssl
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from functools import lru_cache
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
@@ -218,6 +219,71 @@ def get_watchlist(
         items = [_watchlist_item_from_row(row) for row in rows]
 
     return items
+
+
+MOVIE_LIST_PAGE_SIZE = 20
+
+
+def get_movie_list_page(
+    *,
+    user_uuid: str,
+    email: str,
+    before: Any = None,
+    status: str | None = None,
+) -> dict[str, Any]:
+    boundary = _movie_list_boundary(before)
+    if status is None:
+        columns = "user_id, movie_id, created_at"
+        table, timestamp_column = "movie_likes", "created_at"
+        decode_row, timestamp_field = _movie_like_from_row, "createdAt"
+    else:
+        columns = "user_id, movie_id, status, added_at, watched_at, notes"
+        table, timestamp_column = "movie_watchlist", "added_at"
+        decode_row, timestamp_field = _watchlist_item_from_row, "addedAt"
+
+    with _transaction() as cursor:
+        user_id = _lookup_user_id(cursor, user_uuid=user_uuid, email=email)
+        conditions = ["user_id = %s"]
+        parameters = [user_id]
+        if status is not None:
+            conditions.append("status = %s")
+            parameters.append(status)
+        if boundary is not None:
+            conditions.append(f"({timestamp_column}, movie_id) < (%s, %s)")
+            parameters.extend(boundary)
+        parameters.append(MOVIE_LIST_PAGE_SIZE + 1)
+
+        cursor.execute(
+            f"""
+            select {columns}
+            from {table}
+            where {" and ".join(conditions)}
+            order by {timestamp_column} desc, movie_id desc
+            limit %s
+            """,
+            tuple(parameters),
+        )
+        rows = cursor.fetchall()
+
+    items = [decode_row(row) for row in rows[:MOVIE_LIST_PAGE_SIZE]]
+    next_cursor = None
+    if len(rows) > MOVIE_LIST_PAGE_SIZE:
+        last = items[-1]
+        next_cursor = {"timestamp": last[timestamp_field], "movieId": last["movieId"]}
+    return {"items": items, "nextCursor": next_cursor}
+
+
+def _movie_list_boundary(before: Any) -> tuple[datetime, int] | None:
+    if before is None:
+        return None
+    try:
+        timestamp = datetime.fromisoformat(before["timestamp"])
+        movie_id = before["movieId"]
+        if timestamp.utcoffset() is None or type(movie_id) is not int or movie_id <= 0:
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        raise RuntimeError("Invalid movie list cursor.") from None
+    return timestamp, movie_id
 
 
 def get_watchlist_entries(

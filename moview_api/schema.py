@@ -21,6 +21,7 @@ from moview_api.db import (
     send_friend_request,
     add_movie_like,
     get_movie_likes,
+    get_movie_list_page,
     remove_movie_like,
     add_to_watchlist,
     get_or_create_user_profile,
@@ -122,6 +123,23 @@ def resolve_watchlist_entries(
 ) -> list[dict[str, Any]]:
     claims = _identity_claims(info.context or {})
     return build_watchlist_entries_response(claims)
+
+
+def resolve_likes_page(
+    _source: Any,
+    info: GraphQLResolveInfo,
+    before: Any = None,
+) -> dict[str, Any]:
+    return build_movie_list_page(_identity_claims(info.context or {}), before)
+
+
+def resolve_watchlist_page(
+    _source: Any,
+    info: GraphQLResolveInfo,
+    status: str,
+    before: Any = None,
+) -> dict[str, Any]:
+    return build_movie_list_page(_identity_claims(info.context or {}), before, status)
 
 
 def resolve_likes(
@@ -378,6 +396,16 @@ def build_watchlist_entries_response(claims: dict[str, Any]) -> list[dict[str, A
     return get_watchlist_entries(user_uuid=user_uuid, email=email)
 
 
+def build_movie_list_page(
+    claims: dict[str, Any],
+    before: Any,
+    status: str | None = None,
+) -> dict[str, Any]:
+    user_uuid, email = _required_identity(claims)
+    page = get_movie_list_page(user_uuid=user_uuid, email=email, before=before, status=status)
+    return {**page, "items": enrich_movies(page["items"])}
+
+
 def build_likes_response(
     claims: dict[str, Any], *, include_movie: bool = True,
 ) -> list[dict[str, Any]]:
@@ -594,6 +622,8 @@ users_type.fields["watchlist"].resolve = resolve_watchlist
 users_type.fields["sharedWatchlist"].resolve = resolve_shared_watchlist
 users_type.fields["watchlistEntries"].resolve = resolve_watchlist_entries
 users_type.fields["likes"].resolve = resolve_likes
+users_type.fields["likesPage"].resolve = resolve_likes_page
+users_type.fields["watchlistPage"].resolve = resolve_watchlist_page
 movies_type.fields["search"].resolve = resolve_movie_search
 movies_type.fields["byGenre"].resolve = resolve_movies_by_genre
 movies_type.fields["people"].resolve = resolve_movie_people

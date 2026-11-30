@@ -31,6 +31,7 @@ from moview_api.schema import (
     build_user_search_response,
     build_add_to_watchlist_response,
     build_likes_response,
+    build_movie_list_page,
     build_mark_watched_response,
     build_remove_like_response,
     build_remove_from_watchlist_response,
@@ -161,6 +162,14 @@ def _handle_appsync_resolver(event: JsonObject, context: Any) -> JsonObject:
 
     if field_name == "watchlistEntries":
         return build_watchlist_entries_response(_appsync_claims(event))
+
+    if field_name == "likesPage":
+        return build_movie_list_page(_appsync_claims(event), arguments.get("before"))
+
+    if field_name == "watchlistPage":
+        return build_movie_list_page(
+            _appsync_claims(event), arguments.get("before"), arguments["status"],
+        )
 
     if field_name == "likes":
         claims = _appsync_claims(event)

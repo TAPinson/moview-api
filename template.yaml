@@ -417,6 +417,24 @@ Resources:
         }
       ResponseMappingTemplate: $util.toJson($context.result)
 
+  UsersLikesPageResolver:
+    Type: AWS::AppSync::Resolver
+    DependsOn:
+      - MoviewGraphQLSchema
+    Properties:
+      ApiId: !GetAtt MoviewGraphQLApi.ApiId
+      TypeName: Users
+      FieldName: likesPage
+      DataSourceName: !GetAtt MoviewLambdaDataSource.Name
+      RequestMappingTemplate: |
+        {
+          "version": "2017-02-28",
+          "operation": "Invoke",
+          "payload": $util.toJson($context)
+        }
+      ResponseMappingTemplate: $util.toJson($context.result)
+
+
   UsersSharedWatchlistResolver:
     Type: AWS::AppSync::Resolver
     DependsOn:
@@ -450,6 +468,24 @@ Resources:
           "payload": $util.toJson($context)
         }
       ResponseMappingTemplate: $util.toJson($context.result)
+
+  UsersWatchlistPageResolver:
+    Type: AWS::AppSync::Resolver
+    DependsOn:
+      - MoviewGraphQLSchema
+    Properties:
+      ApiId: !GetAtt MoviewGraphQLApi.ApiId
+      TypeName: Users
+      FieldName: watchlistPage
+      DataSourceName: !GetAtt MoviewLambdaDataSource.Name
+      RequestMappingTemplate: |
+        {
+          "version": "2017-02-28",
+          "operation": "Invoke",
+          "payload": $util.toJson($context)
+        }
+      ResponseMappingTemplate: $util.toJson($context.result)
+
 
   UsersWatchlistEntriesResolver:
     Type: AWS::AppSync::Resolver
