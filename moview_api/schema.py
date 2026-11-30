@@ -127,9 +127,10 @@ def resolve_watchlist_entries(
 def resolve_likes(
     _source: Any,
     info: GraphQLResolveInfo,
+    includeMovie: bool = True,
 ) -> list[dict[str, Any]]:
     claims = _identity_claims(info.context or {})
-    return build_likes_response(claims)
+    return build_likes_response(claims, include_movie=includeMovie)
 
 
 def resolve_update_user(
@@ -377,10 +378,12 @@ def build_watchlist_entries_response(claims: dict[str, Any]) -> list[dict[str, A
     return get_watchlist_entries(user_uuid=user_uuid, email=email)
 
 
-def build_likes_response(claims: dict[str, Any]) -> list[dict[str, Any]]:
+def build_likes_response(
+    claims: dict[str, Any], *, include_movie: bool = True,
+) -> list[dict[str, Any]]:
     user_uuid, email = _required_identity(claims)
     likes = get_movie_likes(user_uuid=user_uuid, email=email)
-    return enrich_movies(likes)
+    return enrich_movies(likes) if include_movie else likes
 
 
 def build_add_to_watchlist_response(

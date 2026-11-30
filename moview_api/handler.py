@@ -163,7 +163,10 @@ def _handle_appsync_resolver(event: JsonObject, context: Any) -> JsonObject:
         return build_watchlist_entries_response(_appsync_claims(event))
 
     if field_name == "likes":
-        return build_likes_response(_appsync_claims(event))
+        claims = _appsync_claims(event)
+        if arguments.get("includeMovie") is False:
+            return build_likes_response(claims, include_movie=False)
+        return build_likes_response(claims)
 
     if field_name == "updateUser":
         return build_update_user_response(

@@ -122,7 +122,7 @@ type Users {
   watchlist(status: WatchlistStatus): [WatchlistItem!]!
   sharedWatchlist(friendUserId: Int!): [WatchlistItem!]!
   watchlistEntries: [WatchlistEntry!]!
-  likes: [MovieLike!]!
+  likes(includeMovie: Boolean! = true): [MovieLike!]!
   findUsers(query: String!): [PublicUserProfile!]!
   friends: [Friendship!]!
   incomingFriendRequests: [Friendship!]!
