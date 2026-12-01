@@ -61,15 +61,31 @@ def request_input():
     }
 
 
+@pytest.fixture(autouse=True)
+def stub_invitation_lookups(monkeypatch) -> None:
+    monkeypatch.setattr(
+        invitation_service,
+        "find_sent_movie_invitation",
+        lambda **_kwargs: None,
+    )
+    monkeypatch.setattr(
+        invitation_service,
+        "load_movies",
+        lambda _movie_ids: {550: {"movie": {"title": "Fight Club"}}},
+    )
+
+    def unexpected_tmdb_call(_movie_id):
+        pytest.fail("Unexpected TMDB lookup")
+
+    monkeypatch.setattr(
+        invitation_service, "get_movie_details", unexpected_tmdb_call,
+    )
+
+
 def test_schedule_movie_invitation(monkeypatch) -> None:
     monkeypatch.setenv(
         "MOVIEW_INVITATION_SENDER_EMAIL",
         "movie-night@moview.example",
-    )
-    monkeypatch.setattr(
-        invitation_service,
-        "get_movie_details",
-        lambda movie_id: {"id": movie_id, "title": "Fight Club"},
     )
     monkeypatch.setattr(
         invitation_service,
@@ -118,11 +134,6 @@ def test_schedule_movie_invitation_records_failure(monkeypatch) -> None:
     monkeypatch.setenv(
         "MOVIEW_INVITATION_SENDER_EMAIL",
         "movie-night@moview.example",
-    )
-    monkeypatch.setattr(
-        invitation_service,
-        "get_movie_details",
-        lambda _movie_id: {"title": "Fight Club"},
     )
     monkeypatch.setattr(
         invitation_service,
@@ -181,3 +192,62 @@ def test_schedule_movie_invitation_rejects_invalid_timezone() -> None:
             input=input,
             now=NOW,
         )
+
+
+def test_schedule_movie_invitation_caches_fallback_title(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "MOVIEW_INVITATION_SENDER_EMAIL", "movie-night@moview.example",
+    )
+    monkeypatch.setattr(invitation_service, "load_movies", lambda _ids: {})
+    movie = {"id": 550, "title": " ", "original_title": "Fight Club"}
+    monkeypatch.setattr(
+        invitation_service, "get_movie_details", lambda _movie_id: movie,
+    )
+    saved = []
+    monkeypatch.setattr(invitation_service, "save_movies", saved.extend)
+
+    def create_invitation(**kwargs):
+        assert kwargs["event_summary"] == "Watch Fight Club"
+        return invitation_record("sent")
+
+    monkeypatch.setattr(
+        invitation_service, "create_movie_invitation", create_invitation,
+    )
+
+    invitation_service.schedule_movie_invitation(
+        user_uuid="user-uuid",
+        email="ali@example.com",
+        input=request_input(),
+        now=NOW,
+    )
+
+    assert saved == [movie]
+
+
+def test_schedule_movie_invitation_returns_sent_retry(monkeypatch) -> None:
+    monkeypatch.delenv("MOVIEW_INVITATION_SENDER_EMAIL", raising=False)
+
+    def find_sent_invitation(**kwargs):
+        assert kwargs["user_uuid"] == "user-uuid"
+        assert kwargs["idempotency_key"] == "request-123"
+        return invitation_record("sent")
+
+    def unexpected_movie_lookup(_movie_ids):
+        pytest.fail("Unexpected Postgres movie lookup")
+
+    monkeypatch.setattr(
+        invitation_service, "find_sent_movie_invitation", find_sent_invitation,
+    )
+    monkeypatch.setattr(
+        invitation_service, "load_movies", unexpected_movie_lookup,
+    )
+
+    result = invitation_service.schedule_movie_invitation(
+        user_uuid="user-uuid",
+        email="ali@example.com",
+        input=request_input(),
+        now=datetime(2026, 10, 5, tzinfo=timezone.utc),
+    )
+
+    assert result["id"] == 12
+    assert result["status"] == "sent"

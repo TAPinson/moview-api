@@ -758,6 +758,57 @@ def get_shared_watchlist(
         return [_watchlist_item_from_row(row) for row in rows]
 
 
+def find_sent_movie_invitation(
+    *,
+    user_uuid: str,
+    email: str,
+    idempotency_key: str,
+    friend_user_id: int,
+    movie_id: int,
+    starts_at: Any,
+    ends_at: Any,
+    timezone: str,
+    location: str | None,
+    message: str | None,
+) -> dict[str, Any] | None:
+    with _transaction() as cursor:
+        user_id = _lookup_user_id(cursor, user_uuid=user_uuid, email=email)
+        cursor.execute(
+            """
+            select
+              id, uid, created_by_user_id, friend_user_id, movie_id,
+              starts_at, ends_at, timezone, event_summary, location,
+              message, calendar_sequence, status, idempotency_key,
+              provider_message_id, created_at, updated_at,
+              sent_at, cancelled_at
+            from movie_invitations
+            where created_by_user_id = %s and idempotency_key = %s
+              and status = 'sent'
+            """,
+            (user_id, idempotency_key),
+        )
+        row = cursor.fetchone()
+
+    if row is None:
+        return None
+
+    invitation = _movie_invitation_from_row(row)
+    if not _invitation_matches_request(
+        invitation,
+        friend_user_id=friend_user_id,
+        movie_id=movie_id,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        timezone=timezone,
+        location=location,
+        message=message,
+    ):
+        raise RuntimeError(
+            "The idempotency key was already used for a different invitation."
+        )
+    return invitation
+
+
 def create_movie_invitation(
     *,
     user_uuid: str,

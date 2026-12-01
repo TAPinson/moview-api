@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from moview_api.db import (
     create_movie_invitation,
+    find_sent_movie_invitation,
     mark_movie_invitation_failed,
     mark_movie_invitation_sent,
 )
@@ -17,6 +18,7 @@ from moview_api.invitations import (
     build_invitation_email,
     send_invitation_email,
 )
+from moview_api.movies import load_movies, save_movies
 from moview_api.tmdb import get_movie_details
 
 
@@ -45,34 +47,44 @@ def schedule_movie_invitation(
     location = _optional_text(input.get("location"), "Location", 500)
     message = _optional_text(input.get("message"), "Message", 2000)
 
+    ends_at = starts_at + timedelta(minutes=duration_minutes)
+    request = dict(
+        user_uuid=user_uuid,
+        email=email,
+        friend_user_id=friend_user_id,
+        movie_id=movie_id,
+        starts_at=starts_at,
+        ends_at=ends_at,
+        timezone=timezone_name,
+        location=location,
+        message=message,
+        idempotency_key=idempotency_key,
+    )
+    sent_invitation = find_sent_movie_invitation(**request)
+    if sent_invitation is not None:
+        return _public_invitation(sent_invitation)
+
     if starts_at <= now:
         raise RuntimeError("Invitation start time must be in the future.")
-
-    ends_at = starts_at + timedelta(minutes=duration_minutes)
-    movie = get_movie_details(movie_id)
-    title = movie.get("title") or movie.get("original_title")
-    if not isinstance(title, str) or not title.strip():
-        raise RuntimeError("Movie details did not include a title.")
 
     sender_email = os.environ.get("MOVIEW_INVITATION_SENDER_EMAIL")
     if not sender_email:
         raise RuntimeError("Movie invitation email is not configured.")
 
-    invitation = create_movie_invitation(
-        user_uuid=user_uuid,
-        email=email,
-        friend_user_id=friend_user_id,
-        movie_id=movie_id,
-        uid=f"{uuid4()}@moview",
-        starts_at=starts_at,
-        ends_at=ends_at,
-        timezone=timezone_name,
-        event_summary=f"Watch {title.strip()}",
-        location=location,
-        message=message,
-        idempotency_key=idempotency_key,
-    )
+    record = load_movies([movie_id]).get(movie_id)
+    title = _movie_title(record["movie"]) if record is not None else None
+    if title is None:
+        movie = get_movie_details(movie_id)
+        title = _movie_title(movie)
+        if title is None:
+            raise RuntimeError("Movie details did not include a title.")
+        save_movies([movie])
 
+    invitation = create_movie_invitation(
+        **request,
+        uid=f"{uuid4()}@moview",
+        event_summary=f"Watch {title}",
+    )
     if invitation["status"] == "sent":
         return _public_invitation(invitation)
 
@@ -126,6 +138,14 @@ def schedule_movie_invitation(
         provider_message_id=provider_message_id,
     )
     return _public_invitation(updated)
+
+
+def _movie_title(movie: dict[str, Any]) -> str | None:
+    for field in ("title", "original_title"):
+        value = movie.get(field)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
 
 
 def _parse_datetime(value: Any) -> datetime:
